@@ -1,208 +1,244 @@
-# Paper Recommender
+# 论文推荐系统 · Paper Recommender
 
-A personal arXiv paper recommendation system. Fetches the latest papers, scores them against your research interests using an LLM + a learned ML preference model, and serves a clean web UI for reading and voting.
+每天自动从 arXiv 抓取最新论文，用 LLM 按你的研究方向打分，筛出最值得读的 10 篇。你越投票，它越懂你。
 
-Works with **any supported LLM provider** — Anthropic, OpenAI, Gemini, DeepSeek, or Groq.
+支持两种使用方式：
+
+| | 本地网页版 | 飞书推送版 |
+|---|---|---|
+| 使用方式 | 浏览器打开网页 | 每天直接推到手机飞书 |
+| 投票反馈 | 网页点击 👍 👎 | 飞书消息卡片点击 |
+| 需要额外配置 | 不需要 | 需要创建飞书应用 |
+| 适合场景 | 坐在电脑前 | 随时随地，手机查看 |
 
 ---
 
-## Quick Start
+## 第一步：安装
 
-**1. Clone and set up**
 ```bash
-git clone <this-repo>
+git clone https://github.com/ccandee/paper-recommender
 cd paper-recommender
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-**2. Configure**
+> macOS 用户如果遇到 SSL 错误，运行一次：`/Applications/Python\ 3.10/Install\ Certificates.command`
+
+---
+
+## 第二步：配置
+
+复制配置模板并填写：
+
 ```bash
 cp .env.example .env
-# Edit .env — set at least one LLM API key and ENABLE_RUN_NOW=true
 ```
 
-**3. Set your research profile**
+打开 `.env`，至少填一个 LLM API Key：
 
-Start the app, visit **http://localhost:5001/profile** and fill in:
-- Research interests (primary ranking signal)
-- Papers you have authored (gives the LLM context on your style)
-- Optionally: Google Scholar ID to auto-import publications
+```ini
+# 选一个填就行，优先级从上到下
+ANTHROPIC_API_KEY=sk-ant-...
+OPENAI_API_KEY=sk-...
+GEMINI_API_KEY=...
+DEEPSEEK_API_KEY=...
+GROQ_API_KEY=...
 
-Scholar is **never called automatically** — only when you click "Sync from Scholar". All data stays in `data/papers.db` on your machine.
+# 每天几点抓论文（24小时制，默认早8点）
+SCHEDULE_HOUR=8
 
-**4. Run**
+# 每次抓多少篇（越多越全，LLM花费也越高）
+ARXIV_MAX_RESULTS=100
+
+# 允许手动触发（建议开启）
+ENABLE_RUN_NOW=true
+```
+
+**LLM 选哪个？**
+- 想省钱：用 Gemini Flash 或 DeepSeek，近乎免费
+- 想效果好：用 claude-sonnet 或 gpt-4o，每天约 $0.05–0.10
+
+---
+
+## 第三步：设置研究方向
+
+启动 app，浏览器打开 http://localhost:5001/profile，填写：
+- 你的研究兴趣（这是最重要的打分依据）
+- 你发表过的论文（帮助 LLM 理解你的风格）
+- 可选：Google Scholar ID，一键导入你的论文列表
+
+---
+
+## 方式一：本地网页版
+
+**启动（需要两个终端）**
+
 ```bash
-# Terminal 1 — daily scheduler (fires at SCHEDULE_HOUR, default 8am)
-python scheduler.py
-
-# Terminal 2 — web UI
+# 终端 1 — 网页服务
 python app.py
-# Open http://localhost:5001
+# 浏览器打开 http://localhost:5001
+
+# 终端 2 — 每日定时任务（每天 SCHEDULE_HOUR 自动跑）
+python scheduler.py
 ```
 
----
+**网页功能**
 
-## Fetch Logic
-
-### Default (no date selected)
-
-Each run fetches the **latest `ARXIV_MAX_RESULTS` papers** from arXiv sorted by submission date descending, with **no date filter**. arXiv naturally returns the most recently released papers first.
-
-**Watermark deduplication:** the fetcher remembers the most recently stored paper from the previous run. On the next run it stops as soon as it encounters that paper, so only genuinely new papers are downloaded and sent to the LLM. This prevents re-processing the same papers and wasting tokens.
-
-### Catching up on a past date
-
-Use the **date picker** next to "Fetch & Re-rank" to request a specific past date. The fetcher pulls up to 1000 papers and filters to that date. If no papers are found for the exact date (e.g. arXiv processing delay over weekends), it automatically tries ±1 day and logs which dates were actually used.
-
-### arXiv date note
-
-arXiv stores `published` as the **author's submission date**, not the public release date. Papers submitted Friday appear on the website the following Monday, but their API date is Friday. Keep this in mind when selecting historical dates:
-
-| You select | Papers you get |
-|---|---|
-| Thursday | Papers submitted Thursday (released Friday) |
-| Friday | Papers submitted Friday (released following Monday) |
-| Weekend | Usually empty — use Friday or Monday instead |
-
-The default (no date) fetch avoids this entirely by just taking whatever arXiv serves as most recent.
-
-### Volume
-
-`ARXIV_MAX_RESULTS` (default `100`) controls how many papers are fetched per default run. The five tracked categories (`cs.AI`, `cs.LG`, `cs.CL`, `cs.CV`, `cs.IR`) together receive ~300–500 new papers on a typical weekday. Set to `500`–`1000` for broader coverage; more papers means more LLM calls and higher cost.
-
----
-
-## Ranking Pipeline
-
-Runs at `SCHEDULE_HOUR` every day, or on demand via the "Fetch & Re-rank" button.
-
-```
-1. Load profile       — interests + own papers from local DB
-2. Fetch papers       — latest N new papers (watermark stops at last known paper)
-3. Load signals       — topic / author / institution vote weights from DB
-4. ML preference      — TF-IDF + Ridge Regression trained on your up/down votes
-5. LLM relevance      — each paper scored 0–10 in batches of 25
-6. Reputation score   — weight from tracked institutions (Settings page)
-7. Composite score    — all signals combined, capped at 10.0, saved to DB
-8. Daily digest       — one-sentence LLM summary + hot topics + highlights
-9. Summaries          — LLM 3-sentence summary for top 20 papers
-```
-
-### Composite score formula
-
-```
-composite = llm_score       (0–10,  semantic relevance, dominates)
-          + ml_score        (0–2,   TF-IDF Ridge trained on your votes)
-          + reputation      (0–1.5, tracked-institution weight)
-          + author_signal   (±1.0,  per-author vote history)
-          + inst_signal     (±1.0,  per-institution vote history)
-          + topic_signal    (±1.0,  keyword-level vote signals)
-          → capped at 10.0, displayed with 1 decimal place
-```
-
-**LLM score calibration:** the prompt instructs the model to use the full 0–10 range, reserving 8+ for papers directly on your core topics, with ~60–70% of papers scoring 3–7. This prevents all scores clustering in a narrow range.
-
-The ML and vote signals start at zero and improve as you vote on papers. The more you use the app, the more personalised the ranking becomes.
-
----
-
-## Voting
-
-Each paper has two buttons: **👍 Useful** and **👎 Not useful**.
-
-Votes serve two purposes:
-1. **Immediate signal** — updates per-author, per-institution, and per-topic weights used in the next pipeline run
-2. **ML training data** — the TF-IDF + Ridge model trains on your votes to learn your content preferences (useful = 1.0, not useful = 0.0)
-
----
-
-## Pages
-
-| URL | Description |
-|---|---|
-| `/` | Daily paper feed — browse, read summaries, vote |
-| `/paper/<id>` | Full paper view — abstract, summary, vote |
-| `/profile` | Research interests, own papers, optional Scholar sync |
-| `/settings` | Tracked institutions, clear data |
-| `/history` | Vote history |
-
----
-
-## Tracked Institutions
-
-In **Settings** you can add institutions you want to follow. Each entry has:
-- **Name** — display label
-- **Pattern** — regex matched against the paper abstract (case-insensitive)
-- **Weight** — score bonus added when matched (0–1.5 recommended)
-
-Papers whose abstract mentions a tracked institution receive the institution's weight as a bonus on top of the LLM score. Patterns reload automatically after any Settings change.
-
----
-
-## Configuration
-
-All settings live in `.env`:
-
-| Variable | Default | Description |
+| 页面 | 地址 | 说明 |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | — | Anthropic API key |
-| `OPENAI_API_KEY` | — | OpenAI API key |
-| `GEMINI_API_KEY` | — | Google Gemini API key |
-| `DEEPSEEK_API_KEY` | — | DeepSeek API key |
-| `GROQ_API_KEY` | — | Groq API key |
-| `LLM_MODEL` | *(provider default)* | Override model (e.g. `gpt-4o-mini`) |
-| `SCHEDULE_HOUR` | `8` | Hour to run the daily pipeline (24h) |
-| `ARXIV_MAX_RESULTS` | `100` | Papers fetched per default run |
-| `ENABLE_RUN_NOW` | `false` | Set `true` to enable the on-demand button |
-| `DB_PATH` | `data/papers.db` | SQLite database path |
-
-The first API key found wins. Default models: `claude-sonnet-4-6` (Anthropic), `gpt-4o` (OpenAI), `gemini-2.0-flash` (Gemini), `deepseek-chat` (DeepSeek), `llama-3.3-70b-versatile` (Groq).
+| 每日推荐 | `/` | 浏览论文、看摘要、投票 |
+| 论文详情 | `/paper/<id>` | 查看完整摘要和原文链接 |
+| 研究档案 | `/profile` | 修改研究兴趣、导入论文 |
+| 设置 | `/settings` | 关注机构、清除数据 |
+| 投票历史 | `/history` | 查看你投过票的论文 |
 
 ---
 
-## Cost Estimate
+## 方式二：飞书推送版
 
-Per run with `ARXIV_MAX_RESULTS=100`, using claude-sonnet-4-6:
+每天早上论文直接推到你的飞书，卡片里可以直接点 👍 👎 投票，偏好模型实时更新。
 
-| Step | Tokens |
+### 2.1 创建飞书应用
+
+1. 打开 [open.feishu.cn](https://open.feishu.cn)，登录你的飞书账号
+2. 创建「企业自建应用」，填写应用名称（如「论文推荐」）
+3. **添加应用能力** → 开启「机器人」
+4. **权限管理** → 开通：
+   - `im:message`（发消息）
+   - `contact:user.id:readonly`（查用户 ID）
+5. **机器人** → 消息卡片请求方式 → 选「**使用长连接接收回调**」
+6. **凭证与基础信息** → 复制 App ID 和 App Secret
+
+### 2.2 获取你的 open_id
+
+在飞书里发一条消息给机器人，或者用 curl 测试（把 token 换成你的）：
+
+```bash
+# 先拿 tenant_access_token
+curl -X POST https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal \
+  -H 'Content-Type: application/json' \
+  -d '{"app_id":"你的AppID","app_secret":"你的AppSecret"}'
+
+# 再用手机号查 open_id
+curl -X POST 'https://open.feishu.cn/open-apis/contact/v3/users/batch_get_id?user_id_type=open_id' \
+  -H 'Authorization: Bearer 上一步的token' \
+  -H 'Content-Type: application/json' \
+  -d '{"mobiles":["你的手机号"]}'
+```
+
+### 2.3 填入配置
+
+在 `.env` 追加：
+
+```ini
+FEISHU_APP_ID=cli_xxxxxxxxxxxxxxxx
+FEISHU_APP_SECRET=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+FEISHU_OPEN_ID=ou_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+```
+
+> 如果手机号查不到 open_id（个人版飞书通讯录限制），可以先发一条消息给机器人，从消息事件里获取 open_id，或在飞书 API 调试台手动测试。
+
+### 2.4 发布应用
+
+**版本管理与发布 → 创建版本 → 申请发布**（自动审核，秒过）
+
+### 2.5 启动
+
+```bash
+# 终端 1 — 网页服务 + 飞书长连接（接收点赞）
+python app.py
+
+# 终端 2 — 每日定时任务（每天 SCHEDULE_HOUR 自动抓论文并推飞书）
+python scheduler.py
+```
+
+启动后飞书里会收到这样的卡片：
+
+```
+📚 今日论文推荐 · 2026-04-07
+─────────────────────────────
+🥇 [9.2] Attention Is All You Need
+   论文完整摘要...
+   [👍 有用]  [👎 没用]  [查看原文 ↗]
+─────────────────────────────
+🥈 [8.7] Scaling Laws for ...
+   ...
+```
+
+---
+
+## 推荐系统是怎么工作的
+
+每次运行按以下步骤处理：
+
+```
+1. 读取研究档案     — 你填的研究兴趣和论文
+2. 抓取新论文       — 只抓上次没见过的（水印去重，不重复花钱）
+3. LLM 打分        — 每篇 0–10 分，按语义相关性评分（批量处理省 token）
+4. ML 偏好模型      — 用你的历史投票训练，越用越准
+5. 机构声誉加成     — 你关注的机构发的论文额外加分
+6. 生成综合分数     — 多维信号合并，取最高 10 篇
+7. 生成摘要         — 每篇 3 句话摘要
+8. 推送             — 发到网页 / 飞书
+```
+
+**综合分数构成：**
+```
+综合分 = LLM相关性 (0–10, 主导)
+       + ML偏好分  (0–2,  投票训练)
+       + 机构加成  (0–1.5)
+       + 作者历史  (±1.0)
+       + 机构历史  (±1.0)
+       + 话题信号  (±1.0)
+       → 上限 10.0
+```
+
+**越用越准：** 每次点 👍 👎 都会更新偏好模型。投票越多，推荐越个性化。
+
+---
+
+## 费用参考
+
+每次运行，`ARXIV_MAX_RESULTS=100` 时：
+
+| 模型 | 每次费用 |
 |---|---|
-| LLM ranking (100 papers, 4 batches) | ~10 000 input |
-| Daily digest | ~1 000 input |
-| Summaries (top 20) | ~8 000 input |
-| **Total** | **~$0.05–0.10 / run** |
-
-With `ARXIV_MAX_RESULTS=1000`, multiply ranking cost by ~10. Cheaper models (Gemini Flash, DeepSeek, Groq Llama) reduce cost to near zero.
+| claude-sonnet | ~$0.05–0.10 |
+| gpt-4o | ~$0.08–0.15 |
+| gemini-2.0-flash | ~$0.001 |
+| deepseek-chat | ~$0.002 |
+| groq llama | 免费额度内 |
 
 ---
 
-## Project Structure
+## 项目结构
 
 ```
 paper-recommender/
-├── app.py                 # Flask web app + all routes
-├── scheduler.py           # APScheduler daily job
-├── config.py              # Settings loaded from .env
-├── log_stream.py          # SSE live-log streaming to browser
+├── app.py              # Flask 网页服务 + 飞书 webhook
+├── scheduler.py        # 每日定时任务
+├── config.py           # 读取 .env 配置
+├── feishu/
+│   ├── bot.py          # 飞书 API：发消息卡片
+│   └── longconn.py     # 飞书长连接：接收卡片点击
 ├── db/
-│   ├── database.py        # All SQLite access (get/save functions)
-│   └── schema.sql         # DB schema (auto-applied on startup)
+│   ├── database.py     # 所有数据库操作
+│   └── schema.sql      # 建表语句
 ├── services/
-│   ├── arxiv_fetcher.py   # arXiv fetch with watermark deduplication
-│   ├── recommender.py     # Pipeline orchestration
-│   ├── claude_service.py  # LLM calls: ranking, summarisation, digest, greeting
-│   ├── llm_client.py      # Provider-agnostic completion wrapper
-│   ├── ml_ranker.py       # TF-IDF + Ridge preference model (trained on votes)
-│   ├── reputation.py      # Tracked-institution regex matching
-│   └── scholar.py         # Local profile + optional Scholar sync
-├── templates/             # Jinja2 HTML templates
-├── static/                # CSS (style.css) + JS (main.js)
-└── data/                  # SQLite DB — auto-created, gitignored
+│   ├── arxiv_fetcher.py   # arXiv 抓取（水印去重）
+│   ├── recommender.py     # Pipeline 主流程
+│   ├── llm_client.py      # 多 LLM 统一接口
+│   ├── ml_ranker.py       # TF-IDF + Ridge 偏好模型
+│   └── scholar.py         # Google Scholar 同步
+├── templates/          # 网页模板
+├── static/             # CSS / JS
+└── data/               # SQLite 数据库（自动创建）
 ```
 
 ---
 
-## Requirements
+## 环境要求
 
 - Python 3.10+
-- At least one LLM API key
+- 至少一个 LLM API Key
+- 飞书推送版额外需要：飞书账号 + 自建应用

@@ -24,6 +24,10 @@ log_stream.install_handler()
 app = Flask(__name__)
 _pipeline_running = False
 
+# Start Feishu long-connection (WebSocket) for card button callbacks
+from feishu.longconn import start_longconn
+start_longconn(FEISHU_APP_ID, FEISHU_APP_SECRET)
+
 
 @app.before_request
 def setup():
@@ -265,32 +269,36 @@ def settings():
 
 @app.route("/feishu/callback", methods=["POST"])
 def feishu_callback():
-    """Receive Feishu card button clicks and URL-verification challenges."""
+    """Receive Feishu card button clicks (旧版 card.action.trigger_v1)."""
     body = request.get_json(silent=True) or {}
+    logger.info("Feishu callback received: %s", body)
 
-    # 1. URL verification (Feishu pings this once when you save the webhook URL)
-    if body.get("type") == "url_verification":
-        return jsonify({"challenge": body.get("challenge", "")})
+    # URL verification challenge (event subscription setup)
+    if "challenge" in body:
+        return jsonify({"challenge": body["challenge"]})
 
-    # 2. Card interactive action
+    # Card button click — old format: body has action.value directly (no type field)
+    # New format also handled: body.type == "card.action.trigger"
     if body.get("type") == "card.action.trigger":
         action_val = body.get("action", {}).get("value", {})
-        action     = action_val.get("action")
-        arxiv_id   = action_val.get("arxiv_id", "")
+    else:
+        action_val = body.get("action", {}).get("value", {})
 
-        if arxiv_id and action in ("vote_up", "vote_down"):
-            vote = 1 if action == "vote_up" else -1
-            record_vote(arxiv_id, vote)
-            logger.info("Feishu vote: %s → %+d", arxiv_id, vote)
+    action   = action_val.get("action")
+    arxiv_id = action_val.get("arxiv_id", "")
 
-            # Return a lightweight ack card so the user sees confirmation
-            if FEISHU_APP_ID and FEISHU_APP_SECRET:
-                from feishu.bot import build_vote_ack_card
-                paper = get_paper(arxiv_id)
-                title = paper["title"] if paper else arxiv_id
-                url   = f"https://arxiv.org/abs/{arxiv_id}"
-                ack   = build_vote_ack_card(arxiv_id, vote, title, url)
-                return jsonify({"toast": {"type": "success", "content": "投票已记录 ✓"}, "card": ack})
+    if arxiv_id and action in ("vote_up", "vote_down"):
+        vote = 1 if action == "vote_up" else -1
+        record_vote(arxiv_id, vote)
+        logger.info("Feishu vote: %s → %+d", arxiv_id, vote)
+
+        if FEISHU_APP_ID and FEISHU_APP_SECRET:
+            from feishu.bot import build_vote_ack_card
+            paper = get_paper(arxiv_id)
+            title = paper["title"] if paper else arxiv_id
+            url   = f"https://arxiv.org/abs/{arxiv_id}"
+            ack   = build_vote_ack_card(arxiv_id, vote, title, url)
+            return jsonify({"toast": {"type": "success", "content": "投票已记录 ✓"}, "card": ack})
 
     return jsonify({})
 

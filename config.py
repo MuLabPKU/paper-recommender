@@ -53,3 +53,4 @@ SUMMARIZE_TOP_N       = 20
 FEISHU_APP_ID      = os.getenv("FEISHU_APP_ID", "")
 FEISHU_APP_SECRET  = os.getenv("FEISHU_APP_SECRET", "")
 FEISHU_USER_PHONE  = os.getenv("FEISHU_USER_PHONE", "15354701024")
+FEISHU_OPEN_ID     = os.getenv("FEISHU_OPEN_ID", "")

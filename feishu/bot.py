@@ -43,22 +43,27 @@ def get_open_id_by_phone(phone: str, app_id: str, app_secret: str) -> str:
     """Look up a user's open_id by phone number."""
     resp = requests.post(
         f"{FEISHU_BASE}/contact/v3/users/batch_get_id",
+        params={"user_id_type": "open_id"},
         headers=_headers(app_id, app_secret),
         json={"phones": [phone]},
         timeout=10,
     )
     data = resp.json()
+    logger.debug("batch_get_id response: %s", data)
     users = data.get("data", {}).get("user_list", [])
     if not users or not users[0].get("user_id"):
-        raise ValueError(f"No Feishu user found for phone {phone}. Check app Contact permission.")
+        raise ValueError(
+            f"No Feishu user found for phone {phone}. "
+            f"API response: {data}. "
+            "Check: 1) app Contact permission enabled 2) app published 3) user in app availability scope."
+        )
     return users[0]["user_id"]
 
 
 # ── Card builder ──────────────────────────────────────────────────────────────
 
-def _truncate(text: str, max_len: int = 180) -> str:
-    text = (text or "").strip()
-    return text[:max_len] + "…" if len(text) > max_len else text
+def _truncate(text: str) -> str:
+    return (text or "").strip()
 
 
 def build_paper_card(papers: list, digest: dict | None, date_str: str) -> dict:
@@ -105,13 +110,13 @@ def build_paper_card(papers: list, digest: dict | None, date_str: str) -> dict:
                     "tag": "button",
                     "text": {"tag": "plain_text", "content": "👍 有用"},
                     "type": "primary",
-                    "value": {"action": "vote_up", "arxiv_id": arxiv_id},
+                    "behaviors": [{"type": "callback", "value": {"action": "vote_up", "arxiv_id": arxiv_id}}],
                 },
                 {
                     "tag": "button",
                     "text": {"tag": "plain_text", "content": "👎 没用"},
                     "type": "danger",
-                    "value": {"action": "vote_down", "arxiv_id": arxiv_id},
+                    "behaviors": [{"type": "callback", "value": {"action": "vote_down", "arxiv_id": arxiv_id}}],
                 },
                 {
                     "tag": "button",

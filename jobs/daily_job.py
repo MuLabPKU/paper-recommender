@@ -3,7 +3,7 @@ import logging
 from datetime import date
 
 from config import (
-    FEISHU_APP_ID, FEISHU_APP_SECRET, FEISHU_USER_PHONE,
+    FEISHU_APP_ID, FEISHU_APP_SECRET, FEISHU_USER_PHONE, FEISHU_OPEN_ID,
     TOP_N_RECOMMENDATIONS,
 )
 from db.database import get_recommendations_for_date, get_digest
@@ -26,8 +26,8 @@ def _push_feishu(for_date: date) -> None:
             r["authors"]    = json.loads(r.get("authors_json") or "[]")
             r["categories"] = json.loads(r.get("categories_json") or "[]")
 
-        digest   = get_digest(str(for_date))
-        open_id  = get_open_id_by_phone(FEISHU_USER_PHONE, FEISHU_APP_ID, FEISHU_APP_SECRET)
+        digest  = get_digest(str(for_date))
+        open_id = FEISHU_OPEN_ID or get_open_id_by_phone(FEISHU_USER_PHONE, FEISHU_APP_ID, FEISHU_APP_SECRET)
         msg_id   = send_daily_digest(
             recs[:TOP_N_RECOMMENDATIONS], digest, str(for_date),
             open_id, FEISHU_APP_ID, FEISHU_APP_SECRET,

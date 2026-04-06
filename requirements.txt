@@ -14,3 +14,4 @@ openai>=1.30.0
 google-generativeai>=0.7.0
 groq>=0.9.0
 # DeepSeek uses the openai package (no extra install needed)
+lark-oapi
