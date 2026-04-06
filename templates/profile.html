@@ -1,0 +1,263 @@
+{% extends "base.html" %}
+{% block title %}My Profile{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <h1>My Profile</h1>
+</div>
+
+<div class="privacy-notice">
+  <span class="privacy-icon">🔒</span>
+  All profile data is stored <strong>locally</strong> in <code>data/papers.db</code> on this machine.
+  Nothing is sent to any external service.
+</div>
+
+{# ── Basic info ── #}
+<section class="settings-section">
+  <div class="settings-section-header">
+    <h2>Basic Info</h2>
+    <p class="settings-desc">
+      These fields help the recommendation engine understand your background.
+      The more you fill in, the better the daily ranking fits your taste.
+    </p>
+  </div>
+
+  <div class="form-row">
+    <label style="flex:1">Your name <span class="field-optional">(optional)</span>
+      <input type="text" id="f-name" value="{{ profile.display_name }}" placeholder="e.g. Jane Smith">
+    </label>
+  </div>
+
+  <div class="form-row">
+    <label style="flex:1">Short bio <span class="field-optional">(optional)</span>
+      <textarea id="f-bio" rows="3" placeholder="e.g. PhD student working on graph ML and LLM reasoning.">{{ profile.bio }}</textarea>
+    </label>
+  </div>
+</section>
+
+{# ── Research interests ── #}
+<section class="settings-section">
+  <div class="settings-section-header">
+    <h2>Research Interests</h2>
+    <p class="settings-desc">
+      Add as many topics as you like — keywords, phrases, sub-fields.
+      These are the <strong>primary signal</strong> the recommender uses to score papers.
+      Be specific: <em>"graph neural networks"</em> beats <em>"machine learning"</em>.
+    </p>
+  </div>
+
+  <div class="tag-input-wrap" id="tag-wrap">
+    {% for interest in profile.interests %}
+      <span class="tag" data-value="{{ interest }}">{{ interest }}<button type="button" class="tag-remove" onclick="removeTag(this)">×</button></span>
+    {% endfor %}
+    <input type="text" id="tag-input" class="tag-input" placeholder="Type an interest and press Enter…"
+           onkeydown="tagKeydown(event)" autocomplete="off">
+  </div>
+  <p class="field-hint" style="margin-top:6px">Press <kbd>Enter</kbd> or <kbd>,</kbd> to add · click × to remove</p>
+</section>
+
+{# ── Own papers ── #}
+<section class="settings-section">
+  <div class="settings-section-header">
+    <h2>Your Papers</h2>
+    <p class="settings-desc">
+      List papers you have authored or co-authored.  The recommender uses them to learn
+      your research style and find related work.  Titles are enough — abstracts are optional.
+    </p>
+  </div>
+
+  <div id="papers-list">
+    {% for paper in profile.own_papers %}
+    <div class="paper-entry" data-idx="{{ loop.index0 }}">
+      <div class="paper-entry-fields">
+        <input type="text" class="pe-title" value="{{ paper.title }}" placeholder="Paper title">
+        <input type="text" class="pe-abstract" value="{{ paper.abstract }}" placeholder="Abstract (optional)">
+      </div>
+      <button type="button" class="btn-delete" onclick="removePaper(this)">Remove</button>
+    </div>
+    {% endfor %}
+  </div>
+  <button type="button" class="btn-add-paper" onclick="addPaperRow()">+ Add paper</button>
+</section>
+
+{# ── Google Scholar sync ── #}
+<section class="settings-section">
+  <div class="settings-section-header">
+    <h2>Google Scholar Sync <span class="field-optional">(optional)</span></h2>
+    <p class="settings-desc">
+      If you have a Google Scholar profile, enter your Scholar ID below and click
+      <strong>Sync</strong> to automatically import your interests and paper list.
+      The result will be <em>merged</em> with what you already have — nothing you typed will be overwritten.<br><br>
+      <strong>Note:</strong> Scholar is sometimes blocked or slow.  You don't need it — the fields above
+      are enough for great recommendations.  Sync is a one-time convenience, not a requirement.
+    </p>
+  </div>
+
+  <div class="form-row" style="align-items:flex-end;gap:10px">
+    <label>Scholar ID
+      <input type="text" id="f-scholar-id" value="{{ profile.scholar_id }}"
+             placeholder="e.g. ABC123DE456" style="width:220px">
+    </label>
+    <button class="btn-primary" id="sync-btn" onclick="syncScholar()" style="margin-bottom:1px">
+      Sync from Scholar
+    </button>
+    <span id="sync-status" class="sync-status"></span>
+  </div>
+  <div id="sync-result" class="sync-result" style="display:none"></div>
+</section>
+
+{# ── Save bar ── #}
+<div class="save-bar">
+  <button class="btn-primary" onclick="saveProfile()">Save profile</button>
+  <span id="save-status" class="save-status"></span>
+</div>
+
+
+<script>
+// ── Tag input ──────────────────────────────────────────────────────────────
+
+function tagKeydown(e) {
+  if (e.key === "Enter" || e.key === ",") {
+    e.preventDefault();
+    const val = e.target.value.trim().replace(/,$/, "");
+    if (val) addTag(val);
+    e.target.value = "";
+  } else if (e.key === "Backspace" && e.target.value === "") {
+    const tags = document.querySelectorAll("#tag-wrap .tag");
+    if (tags.length) tags[tags.length - 1].remove();
+  }
+}
+
+function addTag(value) {
+  const wrap = document.getElementById("tag-wrap");
+  const input = document.getElementById("tag-input");
+  // Deduplicate
+  const existing = [...wrap.querySelectorAll(".tag")].map(t => t.dataset.value.toLowerCase());
+  if (existing.includes(value.toLowerCase())) return;
+
+  const span = document.createElement("span");
+  span.className = "tag";
+  span.dataset.value = value;
+  span.innerHTML = `${escHtml(value)}<button type="button" class="tag-remove" onclick="removeTag(this)">×</button>`;
+  wrap.insertBefore(span, input);
+}
+
+function removeTag(btn) { btn.parentElement.remove(); }
+
+function getTags() {
+  return [...document.querySelectorAll("#tag-wrap .tag")].map(t => t.dataset.value);
+}
+
+// ── Papers list ────────────────────────────────────────────────────────────
+
+function addPaperRow(title = "", abstract = "") {
+  const list = document.getElementById("papers-list");
+  const div = document.createElement("div");
+  div.className = "paper-entry";
+  div.innerHTML =
+    `<div class="paper-entry-fields">` +
+      `<input type="text" class="pe-title" value="${escHtml(title)}" placeholder="Paper title">` +
+      `<input type="text" class="pe-abstract" value="${escHtml(abstract)}" placeholder="Abstract (optional)">` +
+    `</div>` +
+    `<button type="button" class="btn-delete" onclick="removePaper(this)">Remove</button>`;
+  list.appendChild(div);
+}
+
+function removePaper(btn) { btn.parentElement.remove(); }
+
+function getPapers() {
+  return [...document.querySelectorAll(".paper-entry")].map(row => ({
+    title:    row.querySelector(".pe-title").value.trim(),
+    abstract: row.querySelector(".pe-abstract").value.trim(),
+  })).filter(p => p.title);
+}
+
+// ── Save ───────────────────────────────────────────────────────────────────
+
+function saveProfile() {
+  const payload = {
+    scholar_id:   document.getElementById("f-scholar-id").value.trim(),
+    display_name: document.getElementById("f-name").value.trim(),
+    bio:          document.getElementById("f-bio").value.trim(),
+    interests:    getTags(),
+    own_papers:   getPapers(),
+  };
+  const statusEl = document.getElementById("save-status");
+  statusEl.textContent = "Saving…";
+  fetch("/api/profile", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify(payload),
+  })
+    .then(r => r.json())
+    .then(d => {
+      statusEl.textContent = d.status === "ok" ? "✓ Saved" : ("Error: " + d.error);
+      setTimeout(() => { statusEl.textContent = ""; }, 3000);
+    })
+    .catch(() => { statusEl.textContent = "Request failed."; });
+}
+
+// ── Scholar sync ───────────────────────────────────────────────────────────
+
+function syncScholar() {
+  const btn = document.getElementById("sync-btn");
+  const statusEl = document.getElementById("sync-status");
+  const resultEl = document.getElementById("sync-result");
+  const scholarId = document.getElementById("f-scholar-id").value.trim();
+
+  if (!scholarId) {
+    statusEl.textContent = "Enter a Scholar ID first.";
+    return;
+  }
+  btn.disabled = true;
+  statusEl.textContent = "Syncing… (this may take up to 30 s)";
+  resultEl.style.display = "none";
+
+  fetch("/api/profile/sync-scholar", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({scholar_id: scholarId}),
+  })
+    .then(r => r.json())
+    .then(data => {
+      btn.disabled = false;
+      if (data.error) {
+        statusEl.textContent = "⚠ Scholar sync failed: " + data.error;
+        statusEl.className = "sync-status sync-error";
+        return;
+      }
+      statusEl.textContent = "";
+      statusEl.className = "sync-status";
+
+      // Refresh tags and papers in the UI from merged result
+      const wrap = document.getElementById("tag-wrap");
+      const input = document.getElementById("tag-input");
+      wrap.querySelectorAll(".tag").forEach(t => t.remove());
+      (data.interests || []).forEach(i => addTag(i));
+      wrap.appendChild(input);
+
+      document.getElementById("papers-list").innerHTML = "";
+      (data.own_papers || []).forEach(p => addPaperRow(p.title, p.abstract));
+
+      // Show summary
+      resultEl.style.display = "block";
+      const ni = (data.scholar_interests || []).length;
+      const np = (data.scholar_papers || []).length;
+      resultEl.innerHTML =
+        `<strong>Sync complete.</strong> Imported ${ni} interest${ni !== 1 ? "s" : ""} ` +
+        `and ${np} paper${np !== 1 ? "s" : ""} from Scholar. ` +
+        `Review the lists above and click <strong>Save profile</strong> when ready.`;
+    })
+    .catch(() => {
+      btn.disabled = false;
+      statusEl.textContent = "Request failed.";
+    });
+}
+
+// ── Util ───────────────────────────────────────────────────────────────────
+
+function escHtml(s) {
+  return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+}
+</script>
+{% endblock %}

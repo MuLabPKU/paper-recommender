@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Rating History{% endblock %}
+
+{% block content %}
+<h1>Rating History</h1>
+
+{% if ratings %}
+  <table class="history-table">
+    <thead>
+      <tr>
+        <th>Date</th>
+        <th>Paper</th>
+        <th>Relevance</th>
+        <th>Quality</th>
+        <th>Novelty</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in ratings %}
+      <tr>
+        <td class="vote-date">{{ r.rated_at[:10] }}</td>
+        <td><a href="{{ r.url }}" target="_blank">{{ r.title }}</a></td>
+        <td>{{ ("★" * r.relevance + "☆" * (5 - r.relevance)) if r.relevance else "—" }}</td>
+        <td>{{ ("★" * r.quality   + "☆" * (5 - r.quality))   if r.quality   else "—" }}</td>
+        <td>{{ ("★" * r.novelty   + "☆" * (5 - r.novelty))   if r.novelty   else "—" }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+{% else %}
+  <p>No ratings yet. Read some papers and rate them to train your recommendations!</p>
+{% endif %}
+{% endblock %}

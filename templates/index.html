@@ -1,0 +1,159 @@
+{% extends "base.html" %}
+{% block title %}Papers — {{ selected_date }}{% endblock %}
+
+{% block content %}
+
+{% macro render_paper(paper, rank) %}
+<div class="paper-card" id="card-{{ paper.arxiv_id }}" data-arxiv-id="{{ paper.arxiv_id }}" data-score="{{ paper.composite_score }}">
+  <div class="paper-rank" id="rank-{{ paper.arxiv_id }}">#{{ rank }}</div>
+  <div class="paper-content">
+    <div class="paper-meta">
+      <span class="paper-date">{{ paper.submitted_date }}</span>
+      {% for cat in paper.categories[:3] %}
+        <span class="badge">{{ cat }}</span>
+      {% endfor %}
+      <span class="score-badge" id="score-{{ paper.arxiv_id }}" title="Composite relevance score">
+        {{ "%.1f"|format(paper.composite_score) }}
+      </span>
+    </div>
+
+    <h2 class="paper-title">
+      <a href="{{ paper.url }}" target="_blank">{{ paper.title }}</a>
+    </h2>
+    <p class="paper-authors">
+      {{ paper.authors[:5] | join(", ") }}{% if paper.authors|length > 5 %} et al.{% endif %}
+    </p>
+
+    {% if paper.summary %}
+      <p class="paper-summary">{{ paper.summary }}</p>
+    {% else %}
+      <p class="paper-abstract">{{ paper.abstract[:350] }}{% if paper.abstract|length > 350 %}...{% endif %}</p>
+      <button class="summarize-btn" onclick="loadSummary('{{ paper.arxiv_id }}', this)">Generate summary</button>
+    {% endif %}
+
+    {% if paper.rank_reason %}
+      <p class="rank-reason"><em>Why recommended: {{ paper.rank_reason }}</em></p>
+    {% endif %}
+
+    <div class="paper-actions">
+      <a href="/paper/{{ paper.arxiv_id }}" class="btn-link">Full details</a>
+      <div class="vote-buttons" data-arxiv-id="{{ paper.arxiv_id }}">
+        <button class="vote-btn upvote {% if paper.vote == 1 %}voted{% endif %}"
+                onclick="submitVote('{{ paper.arxiv_id }}', 1, this)">👍 Useful</button>
+        <button class="vote-btn downvote {% if paper.vote == -1 %}voted{% endif %}"
+                onclick="submitVote('{{ paper.arxiv_id }}', -1, this)">👎 Not useful</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endmacro %}
+
+<div class="page-header">
+  <h1>Top Papers</h1>
+  <div class="page-header-right">
+    <div class="date-picker">
+      <label>Date:
+        <select onchange="window.location='/?date='+this.value">
+          {% for d in available_dates %}
+            <option value="{{ d }}" {% if d == selected_date %}selected{% endif %}>{{ d }}</option>
+          {% endfor %}
+          {% if not available_dates %}
+            <option value="{{ today }}">{{ today }}</option>
+          {% endif %}
+        </select>
+      </label>
+    </div>
+    <div class="run-now-group">
+      <input type="date" id="run-date-input" class="run-date-input"
+             max="{{ today }}" placeholder="留空=抓最新" title="留空抓最新文章，选日期补抓历史">
+      <button class="run-now-btn" id="run-now-btn" onclick="runNow()">Fetch &amp; Re-rank</button>
+    </div>
+    <button class="log-toggle-btn" id="log-toggle-btn" onclick="toggleLog()" style="display:none">Hide Log</button>
+  </div>
+</div>
+
+{% if digest %}
+<div class="digest-card" id="digest-card">
+  <div class="digest-header" onclick="toggleDigest()">
+    <span class="digest-title">Daily Digest — {{ selected_date }}</span>
+    <span class="digest-toggle" id="digest-toggle">▾ collapse</span>
+  </div>
+  <div class="digest-body" id="digest-body">
+    {% if digest.summary %}
+      <p class="digest-summary">{{ digest.summary }}</p>
+    {% endif %}
+    {% if digest.hot_topics %}
+      <div class="digest-section">
+        <span class="digest-label">Hot topics</span>
+        <div class="digest-topics">
+          {% for t in digest.hot_topics %}
+            <span class="topic-tag">{{ t }}</span>
+          {% endfor %}
+        </div>
+      </div>
+    {% endif %}
+    {% if digest.trends %}
+      <div class="digest-section">
+        <span class="digest-label">Trends</span>
+        <p class="digest-trends">{{ digest.trends }}</p>
+      </div>
+    {% endif %}
+    {% if digest.highlights %}
+      <div class="digest-section">
+        <span class="digest-label">Highlights</span>
+        <ul class="digest-highlights">
+          {% for h in digest.highlights %}
+            <li>{{ h }}</li>
+          {% endfor %}
+        </ul>
+      </div>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+
+{% if top_recs or other_recs %}
+
+  <div id="paper-list" data-date="{{ selected_date }}">
+
+    {% if top_recs %}
+    <div class="section-label">Recommended for you</div>
+    {% for paper in top_recs %}
+      {{ render_paper(paper, loop.index) }}
+    {% endfor %}
+    {% endif %}
+
+    {% if other_recs %}
+    <div class="section-label other-label">
+      Other papers today
+      <button class="toggle-btn" onclick="toggleOthers(this)">Show</button>
+    </div>
+    <div id="other-papers" class="collapsed">
+      {% for paper in other_recs %}
+        {{ render_paper(paper, top_recs|length + loop.index) }}
+      {% endfor %}
+    </div>
+    {% endif %}
+
+  </div>
+
+{% else %}
+  <div class="empty-state">
+    <h2>No recommendations yet for {{ selected_date }}</h2>
+    <p>The daily pipeline runs at 8:00 AM. Start the scheduler to fetch papers automatically.</p>
+    <pre><code>python scheduler.py</code></pre>
+  </div>
+{% endif %}
+
+<button id="log-fab" class="log-fab" onclick="toggleLog()" title="Show pipeline log">📋</button>
+
+<div id="log-console" class="log-console" style="display:none">
+  <div class="log-header">
+    <span class="log-title">⚙️ Pipeline Log</span>
+    <span id="log-status" class="log-status"></span>
+    <button class="log-close-btn" onclick="toggleLog()">✕</button>
+  </div>
+  <div id="log-body" class="log-body"></div>
+</div>
+
+{% endblock %}

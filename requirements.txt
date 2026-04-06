@@ -1,0 +1,16 @@
+flask>=3.0.0
+python-dotenv>=1.0.0
+requests>=2.31.0
+APScheduler>=3.10.4
+arxiv>=2.1.0
+scholarly>=1.7.11
+scikit-learn>=1.4.0
+numpy>=1.26.0
+
+# LLM providers — only the one you use needs to be installed
+# but all are listed so pip install -r requirements.txt works for everyone
+anthropic>=0.34.0
+openai>=1.30.0
+google-generativeai>=0.7.0
+groq>=0.9.0
+# DeepSeek uses the openai package (no extra install needed)

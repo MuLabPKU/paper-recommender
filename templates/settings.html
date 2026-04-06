@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block title %}Settings{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <h1>Settings</h1>
+</div>
+
+<section class="settings-section danger-section">
+  <div class="settings-section-header">
+    <h2>Clear Fetched Data</h2>
+    <p class="settings-desc">
+      Remove data that was downloaded and computed by the pipeline.
+      Your <strong>profile</strong> is never touched.
+    </p>
+  </div>
+
+  <div class="clear-options">
+    <label class="clear-option">
+      <input type="checkbox" id="clr-papers" checked>
+      <span>
+        <strong>Papers &amp; recommendations</strong>
+        <span class="clear-option-desc">All fetched arxiv papers, daily rankings, and digests</span>
+      </span>
+    </label>
+    <label class="clear-option">
+      <input type="checkbox" id="clr-votes" checked>
+      <span>
+        <strong>Votes &amp; learned signals</strong>
+        <span class="clear-option-desc">Your up/down votes and the topic/author signals derived from them</span>
+      </span>
+    </label>
+  </div>
+
+  <div class="clear-actions">
+    <button class="btn-danger" onclick="clearData()">Clear selected data</button>
+    <span id="clear-status" class="clear-status"></span>
+  </div>
+</section>
+
+<script>
+function clearData() {
+  const papers = document.getElementById("clr-papers").checked;
+  const votes  = document.getElementById("clr-votes").checked;
+  if (!papers && !votes) {
+    document.getElementById("clear-status").textContent = "Nothing selected.";
+    return;
+  }
+  const labels = [];
+  if (papers) labels.push("papers & recommendations");
+  if (votes)  labels.push("votes & signals");
+  if (!confirm(`This will permanently delete: ${labels.join(", ")}.\n\nContinue?`)) return;
+
+  const statusEl = document.getElementById("clear-status");
+  statusEl.textContent = "Clearing…";
+  fetch("/api/clear-data", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({papers, votes}),
+  })
+    .then(r => r.json())
+    .then(d => {
+      statusEl.textContent = d.status === "ok" ? "✓ Done" : ("Error: " + d.error);
+      setTimeout(() => { statusEl.textContent = ""; }, 4000);
+    })
+    .catch(() => { statusEl.textContent = "Request failed."; });
+}
+</script>
+{% endblock %}
