@@ -84,8 +84,8 @@ def build_paper_card(papers: list, digest: dict | None, date_str: str) -> dict:
         ]
 
     # ── Papers ──
-    medals = ["🥇", "🥈", "🥉", "4️⃣", "5️⃣"]
-    for i, paper in enumerate(papers[:5]):
+    medals = ["🥇", "🥈", "🥉", "4️⃣", "5️⃣", "6️⃣", "7️⃣", "8️⃣", "9️⃣", "🔟"]
+    for i, paper in enumerate(papers):
         score    = paper.get("composite_score") or 0
         title    = paper.get("title", "未知标题")
         arxiv_id = paper.get("arxiv_id", "")
