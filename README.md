@@ -1,6 +1,7 @@
 # 论文推荐系统 · Paper Recommender
 
 每天自动从 arXiv 抓取最新论文，用 LLM 按你的研究方向打分，筛出最值得读的 10 篇。你越投票，它越懂你。
+<img width="1985" height="2275" alt="image" src="https://github.com/user-attachments/assets/90bf740b-1813-45e5-97ca-8f17754ddc21" />
 
 支持两种使用方式：
 
