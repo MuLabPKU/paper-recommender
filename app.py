@@ -8,8 +8,8 @@ from flask import Flask, render_template, request, jsonify, abort, Response, str
 from config import ENABLE_RUN_NOW, TOP_N_RECOMMENDATIONS, FEISHU_APP_ID, FEISHU_APP_SECRET
 from db.database import (
     init_db, get_recommendations_for_date, get_available_dates,
-    get_paper, save_summary, get_ratings_history, get_digest, get_vote,
-    get_local_profile, save_local_profile, record_vote,
+    get_paper, save_summary, get_digest, get_vote,
+    get_local_profile, save_local_profile, record_vote, get_vote_history,
 )
 from services.claude_service import summarize_paper
 import log_stream
@@ -109,7 +109,7 @@ def get_summary(arxiv_id):
 
 @app.route("/history")
 def history():
-    ratings = get_ratings_history(limit=100)
+    ratings = get_vote_history(limit=100)
     return render_template("history.html", ratings=ratings)
 
 

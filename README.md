@@ -22,6 +22,11 @@ python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
+> **安装慢或失败？** 换国内镜像源：
+> ```bash
+> .venv/bin/pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
+> ```
+
 > macOS 用户如果遇到 SSL 错误，运行一次：`/Applications/Python\ 3.10/Install\ Certificates.command`
 
 ---
@@ -208,6 +213,23 @@ python scheduler.py
 | gemini-2.0-flash | ~$0.001 |
 | deepseek-chat | ~$0.002 |
 | groq llama | 免费额度内 |
+
+---
+
+## 停止服务
+
+如果在后台启动了服务，用以下命令找到并终止进程：
+
+```bash
+# 查找进程
+ps aux | grep -E "app\.py|scheduler\.py" | grep -v grep
+
+# 按 PID 终止（把 <PID> 换成上面看到的数字）
+kill <PID>
+
+# 或者一键终止所有相关进程
+pkill -f "app\.py"; pkill -f "scheduler\.py"
+```
 
 ---
 
